@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="waiting">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -8,6 +8,22 @@
 <style>
   html,body{margin:0;background:#050207;color:#f6e7d3}
   #track{height:700lvh}
+  html.waiting{overflow:hidden}
+  button{font:italic 400 1.1rem "Cormorant Garamond",Georgia,serif;color:inherit;background:rgb(10 4 12 / .6);
+    border:1px solid #b98c4a;border-radius:99px;padding:.6em 1.4em;cursor:pointer}
+  button:disabled{opacity:.4;cursor:wait}
+  button:focus-visible{outline:2px solid #ffd47a;outline-offset:3px}
+  #gate{position:fixed;inset:0;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+    background:rgb(5 2 7 / .88);font:italic 400 1.2rem "Cormorant Garamond",Georgia,serif;text-align:center}
+  #gate h1{margin:0;font-weight:400;font-size:clamp(2.4rem,9vmin,4rem)}
+  #gate p{margin:0 0 18px;opacity:.75}
+  #sound{position:fixed;z-index:2;top:calc(10px + env(safe-area-inset-top));right:10px;font-size:1rem;padding:.35em 1em}
+  [hidden]{display:none!important}
+  .stills body::after,.stills body>p{display:none}
+  figure{margin:0;position:relative;height:100svh}
+  figure img{width:100%;height:100%;object-fit:cover;display:block}
+  figcaption{position:absolute;left:0;right:0;bottom:5svh;padding:0 24px;text-align:center;text-shadow:0 1px 12px #000;
+    font:italic 400 clamp(1.15rem,3.4vmin,1.9rem)/1.35 "Cormorant Garamond",Georgia,serif}
   canvas{position:fixed;inset:0;width:100%;height:100lvh;display:block}
   body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:22svh;pointer-events:none;
     background:linear-gradient(transparent,rgb(0 0 0 / .5))}
@@ -17,8 +33,15 @@
 </style>
 </head>
 <body>
+<div id="gate" role="dialog" aria-label="Petalbound">
+  <h1>Petalbound</h1>
+  <p>Scroll to turn the story.</p>
+  <button data-sound="on" disabled>Enter with sound</button>
+  <button data-sound="off" disabled>Enter without sound</button>
+</div>
+<button id="sound" type="button" hidden></button>
 <div id="track"></div>
 <p id="caption" aria-live="polite"></p>
-<script type="module" src="/src/main.js"></script>
+<script type="module" src="/src/boot.js"></script>
 </body>
 </html>

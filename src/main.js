@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { createSoundUi } from './audio.js';
 import { shared, quality } from './points.js';
 import { createRose } from './rose.js';
 import { createBook } from './book.js';
@@ -58,6 +59,19 @@ const fixedT = query.has('t') ? Number(query.get('t')) : null;
 const scrolled = () => THREE.MathUtils.clamp(scrollY / (document.documentElement.scrollHeight - canvas.clientHeight), 0, 1);
 
 let p = fixedP ?? scrolled(), last = performance.now();
+
+// Reduced motion: one still picture per caption, cross-faded, instead of a moving camera.
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const stills = [[0, 0.12], [0.15, 0.22], [0.3, 0.42], [0.55, 0.62], [0.7, 0.8], [0.85, 0.999]];
+function still(position) {
+  let i = stills.length - 1;
+  while (position < stills[i][0]) i--;
+  const start = stills[i][0], end = stills[i + 1]?.[0] ?? 2;
+  const fade = Math.min(i ? (position - start) / 0.02 : 1, (end - position) / 0.02, 1);
+  return { at: stills[i][1], fade };
+}
+
+const audio = createSoundUi();
 // Frame a scene so it fits both tall and wide screens, unless it drives its own camera.
 function frame(chapter, local) {
   camera.up.set(0, 1, 0);
@@ -77,10 +91,13 @@ function frame(chapter, local) {
 let current, clock = 0;
 const ray = new THREE.Raycaster(), surface = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
 addEventListener('pointerdown', e => {
-  if (!current?.water) return;
+  if (calm || !current?.water || e.target.closest('button, #gate')) return;
   const at = new THREE.Vector2(e.clientX / canvas.clientWidth * 2 - 1, 1 - e.clientY / canvas.clientHeight * 2);
   ray.setFromCamera(at, camera);
-  if (ray.ray.intersectPlane(surface, hit)) current.water.ripple(hit.x, hit.z, clock);
+  if (ray.ray.intersectPlane(surface, hit)) {
+    current.water.ripple(hit.x, hit.z, clock);
+    audio.drop();
+  }
 }, { passive: true });
 
 // ?fps shows a small frame counter for testing on real phones.
@@ -141,17 +158,19 @@ renderer.setAnimationLoop(now => {
   resize();
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
-  p = fixedP ?? p + (scrolled() - p) * (1 - Math.exp(-dt * 8));
-  const t = fixedT ?? now / 1000;
+  p = fixedP ?? (calm ? scrolled() : p + (scrolled() - p) * (1 - Math.exp(-dt * 8)));
+  const t = fixedT ?? (calm ? 1 : now / 1000);
   shared.uTime.value = t;
   clock = t;
 
-  const { index, local, chapter } = draw(p, t);
+  const view = calm ? still(p) : { at: p, fade: 1 };
+  const { index, local, chapter } = draw(view.at, t);
+  audio.update(p, index, dt);
 
   // Dip to dark between chapters; the first and last edges stay lit.
   const fadeIn = index === 0 ? 1 : THREE.MathUtils.smoothstep(local, 0, 0.12);
   const fadeOut = index === chapters.length - 1 ? 1 : 1 - THREE.MathUtils.smoothstep(local, 0.88, 1);
-  canvas.style.opacity = (index === 1 ? 1 : fadeIn) * (chapter.portal ? 1 : fadeOut);
+  canvas.style.opacity = calm ? view.fade : (index === 1 ? 1 : fadeIn) * (chapter.portal ? 1 : fadeOut);
   // what shows through while fading: under water around the koi, night elsewhere
   document.body.style.background = document.documentElement.style.background =
     (index === 2) || (index === 1 && local > 0.5) || (index === 3 && local < 0.5) ? '#06262b' : '#050207';
@@ -159,7 +178,7 @@ renderer.setAnimationLoop(now => {
   if (caption.textContent !== line) caption.textContent = line;
   // two-line chapters also dim the caption while the line changes
   const swap = chapter.lines.length > 1 ? THREE.MathUtils.smoothstep(Math.abs(local - 0.5), 0, 0.07) : 1;
-  caption.style.opacity = Math.min(fadeIn, fadeOut, swap);
+  caption.style.opacity = calm ? view.fade : Math.min(fadeIn, fadeOut, swap);
 
   if (meter) {
     frames++;
@@ -169,5 +188,8 @@ renderer.setAnimationLoop(now => {
       since = now;
     }
   }
-  document.body.dataset.ready = '1';
+  if (!document.body.dataset.ready) {
+    document.body.dataset.ready = '1';
+    fixedP === null ? audio.ready() : audio.skip();
+  }
 });
