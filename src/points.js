@@ -13,13 +13,18 @@ export const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const vertexShader = /* glsl */`
 attribute vec3 position2, normal2, color;
 attribute float size;
-uniform float uScale, uMix, uFlicker, uEmit;
+uniform float uScale, uMix, uFlicker, uEmit, uScatter, uSize;
 varying vec3 vColor;
 const vec3 candleL = vec3(-1.55, 1.7, 0.45), candleR = vec3(1.55, 1.35, 0.45);
 
 void main() {
   vec3 p = mix(position, position2, uMix);
   vec3 n = normalize(mix(normal, normal2, uMix));
+  // each dot gets its own path in from the dark, some arriving later than others
+  vec3 h = fract(sin(vec3(dot(position, vec3(12.99, 78.23, 37.71)), dot(position, vec3(93.99, 67.35, 11.14)),
+    dot(position, vec3(43.33, 27.17, 59.82)))) * 43758.55);
+  float away = clamp(uScatter * 1.6 - h.x * 0.6, 0.0, 1.0);
+  p += (h - 0.5) * vec3(7.0, 8.0, 7.0) * away;
   vec4 world = modelMatrix * vec4(p, 1.0);
   vec3 wn = normalize(mat3(modelMatrix) * n);
   vec3 view = normalize(cameraPosition - world.xyz);
@@ -36,7 +41,7 @@ void main() {
   vColor = color * light + vec3(0.35, 0.25, 0.6) * rim * 0.16 + color * uEmit;
 
   vec4 mv = viewMatrix * world;
-  gl_PointSize = size * uScale / -mv.z;
+  gl_PointSize = size * uSize * uScale / -mv.z;
   gl_Position = projectionMatrix * mv;
 }`;
 
@@ -49,7 +54,7 @@ void main() {
 
 export function material(emit = 0) {
   return new THREE.ShaderMaterial({
-    uniforms: { ...shared, uMix: { value: 0 }, uEmit: { value: emit } },
+    uniforms: { ...shared, uMix: { value: 0 }, uEmit: { value: emit }, uScatter: { value: 0 }, uSize: { value: 1 } },
     vertexShader, fragmentShader,
   });
 }

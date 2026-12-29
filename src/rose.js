@@ -40,7 +40,7 @@ const petalColor = (k, i) => (u, v) => {
   return c.multiplyScalar((i % 2 ? 0.78 : 1.08) * lerp(0.75, 1.05, k));
 };
 
-function backing(open0, open1, uMix, color) {
+export function backing(open0, open1, uMix, color) {
   const nu = 16, nv = 16, pos = [], pos2 = [], index = [], q = new V();
   for (let j = 0; j <= nv; j++) {
     for (let i = 0; i <= nu; i++) {
@@ -140,7 +140,7 @@ function stemAndLeaves() {
   return c.build();
 }
 
-const solid = (geometry, color, x, y, z) => {
+export const solid = (geometry, color, x, y, z) => {
   const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color }));
   mesh.position.set(x, y, z);
   return mesh;

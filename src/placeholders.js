@@ -14,25 +14,6 @@ function box(c, n, w, h, d, at, color, size) {
   }
 }
 
-export function createBook() {
-  const group = new THREE.Group(), c = new Cloud();
-  for (let i = 0; i < count(9000); i++) {
-    const end = new V((rand() - .5) * 2.4, rand() * 0.3, (rand() - .5) * 3);
-    const start = new V(rand() - .5, rand() - .5, rand() - .5).multiplyScalar(9);
-    c.add(start, up, col(rand() < 0.2 ? 0xffc46b : 0x7a1a20), 0.035, end, up);
-  }
-  const pts = c.build(0.2);
-  group.add(pts);
-  return {
-    group,
-    view: { target: new V(0, 0, 0), width: 3.4, height: 4.5, lift: 3 },
-    update(p) {
-      pts.material.uniforms.uMix.value = smoothstep(p, 0, 0.45);
-      group.scale.setScalar(1 + smoothstep(p, 0.6, 1) * 2.5); // stand-in for flying into the page
-    },
-  };
-}
-
 export function createValley() {
   const group = new THREE.Group(), c = new Cloud();
   box(c, count(5000), 16, 0.05, 20, new V(0, 0, -6), col(0x2f5a3a), 0.07);
