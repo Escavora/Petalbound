@@ -3,3 +3,6 @@ dist/
 referensi/
 shots/
 .vercel/
+
+.vercel
+.env*

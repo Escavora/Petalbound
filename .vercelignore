@@ -1,0 +1,6 @@
+# upload only what the site needs
+/*
+!/index.html
+!/package.json
+!/package-lock.json
+!/src
