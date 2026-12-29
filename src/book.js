@@ -132,8 +132,8 @@ export function createBook(portalTarget) {
   const look = new V();
   return {
     group,
-    // the window only needs drawing once the cover starts to lift
-    portal: p => p > 0.5,
+    // the next scene only shows on the page once uView leaves 0
+    portal: p => p > 0.72,
     camera(camera, p) {
       const tan = Math.tan(degToRad(camera.fov / 2));
       const fit = (w, h) => Math.max(h / (2 * tan), w / (2 * tan * camera.aspect));
@@ -142,9 +142,13 @@ export function createBook(portalTarget) {
       look.set(lerp(lerp(W / 2, camera.aspect < 1 ? 0.55 : 0, open), W / 2, dive), lerp(0.2, TOP, dive), 0);
       const wide = lerp(fit(3.6, 4.4), fit(camera.aspect < 1 ? 4.7 : 5.8, 4.2), open);
       const inside = 0.93 * Math.min(PAGE_D / (2 * tan), PAGE_W / (2 * tan * camera.aspect));
-      const distance = wide * Math.pow(inside / wide, dive);
+      // step back while the cover swings, and leave room for the caption on wide screens
+      const swing = Math.sin(Math.PI * open), room = 1 - dive;
+      const distance = wide * (1 + (camera.aspect > 1 ? 0.45 : 0.3) * swing * room) * Math.pow(inside / wide, dive);
+      look.y += (camera.aspect > 1 ? 0.8 : 0.55) * swing * room;
+      if (camera.aspect > 1) look.z += 0.5 * room * smoothstep(p, 0, 0.3);
       const tilt = degToRad(lerp(lerp(50, 60, open), 90, dive));
-      camera.position.set(look.x, look.y + Math.sin(tilt) * distance, Math.cos(tilt) * distance);
+      camera.position.set(look.x, look.y + Math.sin(tilt) * distance, look.z + Math.cos(tilt) * distance);
       camera.up.set(0, Math.cos(tilt), -Math.sin(tilt));
       camera.lookAt(look);
     },
