@@ -1,13 +1,22 @@
 // All sound is synthesised here, so there are no audio files to download or license.
 const midi = n => 440 * 2 ** ((n - 69) / 12);
 
-// One entry per scene: pad chord, water level and brightness, bell frequency (chance per second).
+// A small music box waltz in D major. Each bar is one chord, three beats long.
+const chords = [[62, 66, 69], [59, 62, 67], [61, 64, 69], [62, 66, 69], [59, 62, 67], [62, 66, 69], [61, 64, 69], [62, 66, 69]];
+// the tune, one list per bar: a note on each beat, 0 is a rest
+const tune = [
+  [78, 0, 81], [83, 81, 79], [81, 0, 76], [78, 0, 0],
+  [79, 0, 83], [81, 78, 74], [76, 78, 76], [74, 0, 0],
+];
+const BEAT = 0.62;
+
+// Per scene: how loud the tune and the accompaniment are, how bright, and how much water.
 const moods = [
-  { chord: [38, 50, 57, 62], water: 0, tone: 700, bells: 0 },
-  { chord: [43, 55, 59, 66], water: 0.05, tone: 1800, bells: 0.12 },
-  { chord: [40, 52, 55, 59], water: 0.16, tone: 420, bells: 0 },
-  { chord: [45, 57, 61, 64], water: 0.04, tone: 1500, bells: 0.3 },
-  { chord: [38, 54, 57, 64], water: 0, tone: 1100, bells: 0.2 },
+  { melody: 0.07, harp: 0.03, bright: 3500, water: 0 },
+  { melody: 0.09, harp: 0.045, bright: 6000, water: 0.02 },
+  { melody: 0.06, harp: 0.045, bright: 1100, water: 0.05 },
+  { melody: 0.09, harp: 0.05, bright: 5000, water: 0.012 },
+  { melody: 0.1, harp: 0.025, bright: 4500, water: 0 },
 ];
 
 export function createSoundscape(ctx) {
@@ -31,24 +40,30 @@ export function createSoundscape(ctx) {
     return o;
   };
 
-  // pad: two slightly detuned voices per note, breathing slowly
-  const tone = filter('lowpass', moods[0].tone, gain(0.9, master));
-  const pad = moods[0].chord.map((note, i) => {
-    const level = gain(i ? 0.035 : 0.07, tone);
-    const voices = [-4, 4].map(cents => {
-      const o = osc(i ? 'triangle' : 'sine', midi(note), level);
-      o.detune.value = cents;
-      return o;
-    });
-    const breath = ctx.createGain();
-    breath.gain.value = 0.012;
-    breath.connect(level.gain);
-    osc('sine', 0.05 + i * 0.023, breath);
-    return voices;
-  });
+  // music bus, with a short echo so the notes have a room around them
+  const music = filter('lowpass', moods[0].bright, master);
+  const echo = ctx.createDelay(1), feedback = gain(0.28, echo);
+  echo.delayTime.value = BEAT * 0.75;
+  echo.connect(feedback);
+  echo.connect(gain(0.3, music));
+  const send = gain(1, music);
+  send.connect(echo);
+
+  // a soft plucked note: the pitch and a quiet overtone, fading away
+  const pluck = (at, note, level, length) => {
+    for (const [ratio, amount, life] of [[1, 1, 1], [2, 0.22, 0.45], [3, 0.06, 0.25]]) {
+      const out = ctx.createGain();
+      out.connect(send);
+      out.gain.setValueAtTime(0, at);
+      out.gain.linearRampToValueAtTime(level * amount, at + 0.008);
+      out.gain.exponentialRampToValueAtTime(0.0004, at + length * life);
+      osc('sine', midi(note) * ratio, out, at).stop(at + length * life);
+    }
+  };
+  let mood = moods[0], beat = 0, next = 0;
 
   // moving water
-  const water = gain(0, master), flow = filter('bandpass', 500, water);
+  const water = gain(0, master), flow = filter('bandpass', 900, water);
   const stream = ctx.createBufferSource();
   stream.buffer = noise; stream.loop = true; stream.connect(flow); stream.start();
   const wobble = ctx.createGain();
@@ -86,17 +101,20 @@ export function createSoundscape(ctx) {
 
   return {
     master,
-    volume(on) { master.gain.setTargetAtTime(on ? 0.8 : 0, ctx.currentTime, 0.4); },
+    volume(on) { master.gain.setTargetAtTime(on ? 1.5 : 0, ctx.currentTime, 0.4); },
     mood(index, at = ctx.currentTime) {
-      const m = moods[index];
-      pad.forEach((voices, i) => voices.forEach(o => o.frequency.setTargetAtTime(midi(m.chord[i]), at, 1.2)));
-      water.gain.setTargetAtTime(m.water, at, 0.8);
-      tone.frequency.setTargetAtTime(m.tone, at, 0.8);
+      mood = moods[index];
+      water.gain.setTargetAtTime(mood.water, at, 0.8);
+      music.frequency.setTargetAtTime(mood.bright, at, 0.8);
     },
-    bells(index, seconds) {
-      if (Math.random() < moods[index].bells * seconds) {
-        const scale = [74, 76, 78, 81, 83, 86];
-        ping(ctx.currentTime, midi(scale[Math.floor(Math.random() * scale.length)]), 0.035, 2.5);
+    // Queue the notes that start before `until`. Called often, so it only looks a little ahead.
+    schedule(until = ctx.currentTime + 0.3) {
+      if (next < ctx.currentTime) next = ctx.currentTime + 0.05;
+      for (; next < until; next += BEAT, beat++) {
+        const bar = Math.floor(beat / 3) % chords.length, step = beat % 3, chord = chords[bar];
+        if (step === 0) pluck(next, chord[0] - 12, mood.harp * 1.4, 2.2);
+        else for (const note of chord.slice(1)) pluck(next, note, mood.harp * 0.6, 1.2);
+        if (tune[bar][step]) pluck(next, tune[bar][step], mood.melody, 2.4);
       }
     },
     // one of each effect at a time, so a fast scroll does not pile them up
@@ -146,12 +164,12 @@ export function createSoundUi() {
     skip() { enter(false); },
     drop() { if (on) sound.play('drop'); },
     // p is the story position on screen, index the scene it belongs to
-    update(p, index, seconds) {
+    update(p, index) {
       const before = previous ?? p;
       previous = p;
       if (!on) return;
       if (index !== scene) sound.mood(scene = index);
-      sound.bells(index, seconds);
+      sound.schedule();
       const crossed = at => (before - at) * (p - at) < 0;
       if (crossed(0.155)) sound.play('page');
       if (crossed(0.55) || crossed(0.7)) sound.play('splash');

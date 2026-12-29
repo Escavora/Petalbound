@@ -165,7 +165,7 @@ renderer.setAnimationLoop(now => {
 
   const view = calm ? still(p) : { at: p, fade: 1 };
   const { index, local, chapter } = draw(view.at, t);
-  audio.update(p, index, dt);
+  audio.update(p, index);
 
   // Dip to dark between chapters; the first and last edges stay lit.
   const fadeIn = index === 0 ? 1 : THREE.MathUtils.smoothstep(local, 0, 0.12);
