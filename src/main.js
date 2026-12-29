@@ -6,7 +6,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { shared, quality } from './points.js';
 import { createRose } from './rose.js';
 import { createBook } from './book.js';
-import { createValley, createWater, createLanterns } from './placeholders.js';
+import { createValley } from './valley.js';
+import { createKoi } from './koi.js';
+import { createLanterns } from './lanterns.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, quality < 1 ? 1.5 : 2));
@@ -27,8 +29,8 @@ const portalTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatTy
 const chapters = [
   [0.00, () => createBook(portalTarget), ['Every world begins as a page.', 'Turn it, and the light comes in.']],
   [0.30, createValley, ['Here, the evening takes its time.']],
-  [0.55, createWater, ['Quiet things live below.']],
-  [0.70, createLanterns, ['Let the small lights go.']],
+  [0.55, createKoi, ['Quiet things live below.']],
+  [0.70, () => createLanterns(portalTarget.texture), ['Let the small lights go.']],
   [0.85, createRose, ['And keep one that stays.']],
 ].map(([start, create, lines], i, all) => {
   const chapter = { start, lines, ...create(), end: all[i + 1]?.[0] ?? 1 };
@@ -47,8 +49,6 @@ function resize() {
   composer.setSize(width, height);
   portalTarget.setSize(Math.floor(width * renderer.getPixelRatio()), Math.floor(height * renderer.getPixelRatio()));
   camera.aspect = width / height;
-  camera.updateProjectionMatrix();
-  shared.uScale.value = height * renderer.getPixelRatio() / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
 }
 
 // ?p=0.9&t=2 freezes the story and the clock for repeatable screenshots.
@@ -61,6 +61,10 @@ let p = fixedP ?? scrolled(), last = performance.now();
 // Frame a scene so it fits both tall and wide screens, unless it drives its own camera.
 function frame(chapter, local) {
   camera.up.set(0, 1, 0);
+  camera.fov = chapter.fov?.(camera.aspect) ?? 36;
+  camera.updateProjectionMatrix();
+  shared.uScale.value = height * renderer.getPixelRatio() / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+  scene.fog = chapter.fog ?? null;
   if (chapter.camera) return chapter.camera(camera, local);
   const { target, width: w, height: h, lift } = chapter.view;
   const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
@@ -69,12 +73,29 @@ function frame(chapter, local) {
   camera.lookAt(target);
 }
 
+// Touching the water leaves ripples. Passive: scrolling still works.
+let current, clock = 0;
+const ray = new THREE.Raycaster(), surface = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
+addEventListener('pointerdown', e => {
+  if (!current?.water) return;
+  const at = new THREE.Vector2(e.clientX / canvas.clientWidth * 2 - 1, 1 - e.clientY / canvas.clientHeight * 2);
+  ray.setFromCamera(at, camera);
+  if (ray.ray.intersectPlane(surface, hit)) current.water.ripple(hit.x, hit.z, clock);
+}, { passive: true });
+
+// ?fps shows a small frame counter for testing on real phones.
+const meter = query.has('fps') ? document.body.appendChild(document.createElement('output')) : null;
+if (meter) meter.style.cssText = 'position:fixed;top:8px;left:8px;font:14px monospace;background:#000a;color:#fff;padding:4px 8px';
+let frames = 0, since = performance.now();
+
 renderer.setAnimationLoop(now => {
   resize();
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   p = fixedP ?? p + (scrolled() - p) * (1 - Math.exp(-dt * 8));
   const t = fixedT ?? now / 1000;
+  shared.uTime.value = t;
+  clock = t;
 
   let index = chapters.findIndex(c => p < c.end);
   if (index < 0) index = chapters.length - 1;
@@ -83,9 +104,19 @@ renderer.setAnimationLoop(now => {
 
   for (const c of chapters) c.group.visible = c === chapter;
   shared.uFlicker.value = 0;
-  chapter.update(local, t);
+  chapter.update(local, t, camera.aspect);
 
   frame(chapter, local);
+
+  // Mirror water: draw the flipped world into the same off-screen target.
+  if (chapter.mirror) {
+    chapter.mirror.before();
+    renderer.setRenderTarget(portalTarget);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    chapter.mirror.after();
+  }
+  current = chapter;
 
   // While the book's page is a window, draw the next scene into it first.
   if (chapter.portal?.(local)) {
@@ -106,6 +137,9 @@ renderer.setAnimationLoop(now => {
   const fadeIn = index === 0 ? 1 : THREE.MathUtils.smoothstep(local, 0, 0.12);
   const fadeOut = index === chapters.length - 1 ? 1 : 1 - THREE.MathUtils.smoothstep(local, 0.88, 1);
   canvas.style.opacity = (index === 1 ? 1 : fadeIn) * (chapter.portal ? 1 : fadeOut);
+  // what shows through while fading: under water around the koi, night elsewhere
+  document.body.style.background = document.documentElement.style.background =
+    (index === 2) || (index === 1 && local > 0.5) || (index === 3 && local < 0.5) ? '#06262b' : '#050207';
   const line = chapter.lines[Math.floor(local * chapter.lines.length * 0.999)];
   if (caption.textContent !== line) caption.textContent = line;
   // two-line chapters also dim the caption while the line changes
@@ -113,5 +147,13 @@ renderer.setAnimationLoop(now => {
   caption.style.opacity = Math.min(fadeIn, fadeOut, swap);
 
   composer.render();
+  if (meter) {
+    frames++;
+    if (now - since > 500) {
+      meter.textContent = `scene ${index + 1}: ${Math.round(frames * 1000 / (now - since))} fps`;
+      frames = 0;
+      since = now;
+    }
+  }
   document.body.dataset.ready = '1';
 });
