@@ -88,15 +88,8 @@ const meter = query.has('fps') ? document.body.appendChild(document.createElemen
 if (meter) meter.style.cssText = 'position:fixed;top:8px;left:8px;font:14px monospace;background:#000a;color:#fff;padding:4px 8px';
 let frames = 0, since = performance.now();
 
-renderer.setAnimationLoop(now => {
-  resize();
-  const dt = Math.min((now - last) / 1000, 0.1);
-  last = now;
-  p = fixedP ?? p + (scrolled() - p) * (1 - Math.exp(-dt * 8));
-  const t = fixedT ?? now / 1000;
-  shared.uTime.value = t;
-  clock = t;
-
+// Put the scene for story position p on screen, including its off-screen passes.
+function draw(p, t) {
   let index = chapters.findIndex(c => p < c.end);
   if (index < 0) index = chapters.length - 1;
   const chapter = chapters[index];
@@ -133,6 +126,28 @@ renderer.setAnimationLoop(now => {
     frame(chapter, local);
   }
 
+  composer.render();
+  return { index, local, chapter };
+}
+
+// Draw every scene once while loading, so none of them stalls on first arrival.
+function warmUp() {
+  resize();
+  for (const at of [0.15, 0.27, 0.42, 0.62, 0.78, 0.93]) draw(at, 0);
+}
+
+warmUp();
+renderer.setAnimationLoop(now => {
+  resize();
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  p = fixedP ?? p + (scrolled() - p) * (1 - Math.exp(-dt * 8));
+  const t = fixedT ?? now / 1000;
+  shared.uTime.value = t;
+  clock = t;
+
+  const { index, local, chapter } = draw(p, t);
+
   // Dip to dark between chapters; the first and last edges stay lit.
   const fadeIn = index === 0 ? 1 : THREE.MathUtils.smoothstep(local, 0, 0.12);
   const fadeOut = index === chapters.length - 1 ? 1 : 1 - THREE.MathUtils.smoothstep(local, 0.88, 1);
@@ -146,7 +161,6 @@ renderer.setAnimationLoop(now => {
   const swap = chapter.lines.length > 1 ? THREE.MathUtils.smoothstep(Math.abs(local - 0.5), 0, 0.07) : 1;
   caption.style.opacity = Math.min(fadeIn, fadeOut, swap);
 
-  composer.render();
   if (meter) {
     frames++;
     if (now - since > 500) {
